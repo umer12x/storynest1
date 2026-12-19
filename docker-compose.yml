@@ -1,0 +1,152 @@
+services:
+  # ---------------------------------------------------------------------------
+  # Container 1: Agent 0 — Pretrained RoBERTa Toxicity & Profanity Model (8001)
+  # ---------------------------------------------------------------------------
+  safety-model-service:
+    image: storynest-model-runtime:latest
+    container_name: storynest-safety-model
+    restart: unless-stopped
+    working_dir: /app/services/safety_service
+    command: ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8001"]
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./services/safety_service:/app/services/safety_service
+      - hf_models_cache:/root/.cache/huggingface
+    environment:
+      - SAFETY_HF_MODEL=s-nlp/roberta_toxicity_classifier
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8001/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - storynest-net
+
+  # ---------------------------------------------------------------------------
+  # Container 2: Agent 4 — Pretrained Zipf Scanner & T5 Text Simplifier (8002)
+  # ---------------------------------------------------------------------------
+  vocab-simplifier-service:
+    image: storynest-model-runtime:latest
+    container_name: storynest-vocab-model
+    restart: unless-stopped
+    working_dir: /app/services/vocab_service
+    command: ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8002"]
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./services/vocab_service:/app/services/vocab_service
+      - hf_models_cache:/root/.cache/huggingface
+    environment:
+      - SIMPLIFIER_HF_MODEL=mrm8488/t5-small-finetuned-text-simplification
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8002/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - storynest-net
+
+  # ---------------------------------------------------------------------------
+  # Container 3: Agent 5 — Pretrained DistilBERT Emotion Classifier (8003)
+  # ---------------------------------------------------------------------------
+  emotion-model-service:
+    image: storynest-model-runtime:latest
+    container_name: storynest-emotion-model
+    restart: unless-stopped
+    working_dir: /app/services/emotion_service
+    command: ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8003"]
+    ports:
+      - "8003:8003"
+    volumes:
+      - ./services/emotion_service:/app/services/emotion_service
+      - hf_models_cache:/root/.cache/huggingface
+    environment:
+      - EMOTION_HF_MODEL=bhadresh-savani/distilbert-base-uncased-emotion
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8003/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - storynest-net
+
+  # ---------------------------------------------------------------------------
+  # Container 4: Generative Story LLM Service — Ollama Open-Weights Engine (11434)
+  # ---------------------------------------------------------------------------
+  story-llm-service:
+    image: ollama/ollama:latest
+    container_name: storynest-llm-model
+    profiles: ["gpu-llm"]
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_weights:/root/.ollama
+    networks:
+      - storynest-net
+
+  # ---------------------------------------------------------------------------
+  # Container 5: LangGraph Multi-Agent Orchestrator API Gateway (Port 8090)
+  # ---------------------------------------------------------------------------
+  langgraph-orchestrator:
+    image: storynest-model-runtime:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: storynest-langgraph-orchestrator
+    restart: unless-stopped
+    command: ["uvicorn", "openai_api:app", "--host", "0.0.0.0", "--port", "8090"]
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./openai_api.py:/app/openai_api.py
+      - hf_models_cache:/root/.cache/huggingface
+    env_file:
+      - .env
+    environment:
+      - IN_DOCKER_COMPOSE=true
+      - USE_LOCAL_MODELS_ONLY=false
+      - SAFETY_SERVICE_URL=http://safety-model-service:8001
+      - VOCAB_SERVICE_URL=http://vocab-simplifier-service:8002
+      - EMOTION_SERVICE_URL=http://emotion-model-service:8003
+      - OLLAMA_SERVICE_URL=http://story-llm-service:11434
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8090/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      - safety-model-service
+      - vocab-simplifier-service
+      - emotion-model-service
+    networks:
+      - storynest-net
+
+  # ---------------------------------------------------------------------------
+  # Container 6: Nginx Web Gateway — StoryNest Web (/), Admin Web (/admin/), API Proxy (/api/)
+  # ---------------------------------------------------------------------------
+  storynest-web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    container_name: storynest-web
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - langgraph-orchestrator
+    networks:
+      - storynest-net
+
+networks:
+  storynest-net:
+    driver: bridge
+
+volumes:
+  ollama_weights:
+  hf_models_cache:

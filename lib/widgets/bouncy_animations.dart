@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 /// A premium, mobile-native bouncy page transition that slides and scales
@@ -45,6 +46,54 @@ class BouncyPageRoute<T> extends PageRouteBuilder<T> {
                   child: child,
                 ),
               ),
+            );
+          },
+        );
+}
+
+/// A 3D Book Opening Page Route transition that simulates a fairytale hardcover
+/// book cover opening and zooming open to reveal the story pages inside.
+class BookOpeningPageRoute<T> extends PageRouteBuilder<T> {
+  final Widget page;
+
+  BookOpeningPageRoute({required this.page})
+      : super(
+          pageBuilder: (context, animation, secondaryAnimation) => page,
+          transitionDuration: const Duration(milliseconds: 750),
+          reverseTransitionDuration: const Duration(milliseconds: 600),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            // Curves for opening the book cover
+            final openCurve = CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeInOutCubic,
+            );
+
+            // Scale zoom from 0.84 to 1.0
+            final scaleAnimation = Tween<double>(begin: 0.84, end: 1.0).animate(openCurve);
+            final opacityAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
+              CurvedAnimation(parent: animation, curve: const Interval(0.2, 1.0, curve: Curves.easeIn)),
+            );
+
+            // 3D Perspective Y-Rotation simulating page flip
+            return AnimatedBuilder(
+              animation: openCurve,
+              builder: (context, childWidget) {
+                final rotationValue = (1.0 - openCurve.value) * (3.14159 / 2.2); // ~80 degree rotation opening
+                return Transform(
+                  alignment: Alignment.centerLeft,
+                  transform: Matrix4.identity()
+                    ..setEntry(3, 2, 0.0012) // 3D Perspective depth
+                    ..rotateY(-rotationValue),
+                  child: ScaleTransition(
+                    scale: scaleAnimation,
+                    child: FadeTransition(
+                      opacity: opacityAnimation,
+                      child: childWidget,
+                    ),
+                  ),
+                );
+              },
+              child: child,
             );
           },
         );
@@ -143,7 +192,7 @@ class BouncyListEntry extends StatefulWidget {
     super.key,
     required this.child,
     required this.index,
-    this.delayIncrement = const Duration(milliseconds: 60),
+    this.delayIncrement = const Duration(milliseconds: 35),
   });
 
   @override
@@ -153,51 +202,54 @@ class BouncyListEntry extends StatefulWidget {
 class _BouncyListEntryState extends State<BouncyListEntry>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
-  late Animation<double> _animation;
+  late Animation<double> _fadeAnimation;
+  late Animation<Offset> _slideAnimation;
+  Timer? _delayTimer;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 550),
+      duration: const Duration(milliseconds: 320),
     );
-    _animation = CurvedAnimation(
+    final curved = CurvedAnimation(
       parent: _controller,
-      curve: Curves.easeOutBack,
+      curve: Curves.easeOutCubic,
     );
+    _fadeAnimation = curved;
+    _slideAnimation = Tween<Offset>(
+      begin: const Offset(0.0, 0.06),
+      end: Offset.zero,
+    ).animate(curved);
 
-    final delay = widget.index * widget.delayIncrement.inMilliseconds;
-    Future.delayed(Duration(milliseconds: delay), () {
-      if (mounted) {
-        _controller.forward();
-      }
-    });
+    final delay = widget.index.clamp(0, 5) * widget.delayIncrement.inMilliseconds;
+    if (delay <= 0) {
+      _controller.forward();
+    } else {
+      _delayTimer = Timer(Duration(milliseconds: delay), () {
+        if (mounted) {
+          _controller.forward();
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
+    _delayTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _animation,
-      builder: (context, childWidget) {
-        final val = _controller.isAnimating || _controller.isCompleted
-            ? _animation.value
-            : 0.0;
-        return Opacity(
-          opacity: val.clamp(0.0, 1.0),
-          child: Transform.translate(
-            offset: Offset(0.0, 24.0 * (1.0 - val)),
-            child: childWidget,
-          ),
-        );
-      },
-      child: widget.child,
+    return FadeTransition(
+      opacity: _fadeAnimation,
+      child: SlideTransition(
+        position: _slideAnimation,
+        child: widget.child,
+      ),
     );
   }
 }

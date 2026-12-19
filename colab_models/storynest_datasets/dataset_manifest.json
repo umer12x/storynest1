@@ -1,0 +1,32 @@
+{
+  "safety": {
+    "hf_dataset": "SalKhan12/prompt-safety-dataset",
+    "folder": "d:\\project\\colab_models\\storynest_datasets\\safety_roberta",
+    "train_rows": 2550,
+    "val_rows": 450,
+    "unseen_test_rows": 500,
+    "train_csv": "d:\\project\\colab_models\\storynest_datasets\\safety_roberta\\train.csv",
+    "val_csv": "d:\\project\\colab_models\\storynest_datasets\\safety_roberta\\val.csv",
+    "unseen_test_csv": "d:\\project\\colab_models\\storynest_datasets\\safety_roberta\\unseen_test.csv"
+  },
+  "vocab": {
+    "hf_dataset": "hasankursun/age-specific-text-simplification",
+    "folder": "d:\\project\\colab_models\\storynest_datasets\\vocab_t5_simplifier",
+    "train_rows": 2550,
+    "val_rows": 450,
+    "unseen_test_rows": 200,
+    "train_csv": "d:\\project\\colab_models\\storynest_datasets\\vocab_t5_simplifier\\train.csv",
+    "val_csv": "d:\\project\\colab_models\\storynest_datasets\\vocab_t5_simplifier\\val.csv",
+    "unseen_test_csv": "d:\\project\\colab_models\\storynest_datasets\\vocab_t5_simplifier\\unseen_test.csv"
+  },
+  "emotion": {
+    "hf_dataset": "abotresol/emotion-story-corpora",
+    "folder": "d:\\project\\colab_models\\storynest_datasets\\emotion_distilbert",
+    "train_rows": 3000,
+    "val_rows": 600,
+    "unseen_test_rows": 500,
+    "train_csv": "d:\\project\\colab_models\\storynest_datasets\\emotion_distilbert\\train.csv",
+    "val_csv": "d:\\project\\colab_models\\storynest_datasets\\emotion_distilbert\\val.csv",
+    "unseen_test_csv": "d:\\project\\colab_models\\storynest_datasets\\emotion_distilbert\\unseen_test.csv"
+  }
+}

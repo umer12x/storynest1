@@ -1,17 +1,27 @@
-import 'dart:convert';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:http/http.dart' as http;
+import 'package:lottie/lottie.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'story_view_screen.dart';
+import 'story_mode_screen.dart';
 import '../widgets/bouncy_animations.dart';
-import '../utils/api_config.dart';
+import '../widgets/custom_toast.dart';
+import '../widgets/prompt_safety_warning_dialog.dart';
+import '../services/agentic_story_generator.dart';
+import '../services/story_cover_service.dart';
+import '../services/story_recommendations_service.dart';
+import '../utils/active_child_storage.dart';
 
 class StoryPromptScreen extends StatefulWidget {
   final Map<String, dynamic> childData;
+  final List<String>? initialIdeas;
 
-  const StoryPromptScreen({super.key, required this.childData});
+  const StoryPromptScreen({
+    super.key,
+    required this.childData,
+    this.initialIdeas,
+  });
 
   @override
   State<StoryPromptScreen> createState() => _StoryPromptScreenState();
@@ -20,23 +30,83 @@ class StoryPromptScreen extends StatefulWidget {
 class _StoryPromptScreenState extends State<StoryPromptScreen> {
   final TextEditingController _promptController = TextEditingController();
   bool _isGenerating = false;
+  bool _isLoadingIdeas = true;
+  List<String> _promptIdeas = [];
 
-  final List<String> _promptIdeas = [
-    "A brave knight finding a lost dragon",
-    "A spaceship that runs on ice cream",
-    "A magical forest where trees sing",
-    "A detective puppy solving a mystery"
-  ];
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialIdeas != null) {
+      _promptIdeas = List<String>.from(widget.initialIdeas!);
+      _isLoadingIdeas = false;
+    } else {
+      _loadRecommendedIdeas();
+    }
+  }
+
+  Future<void> _loadRecommendedIdeas({bool forceRefresh = false}) async {
+    if (mounted) {
+      setState(() => _isLoadingIdeas = true);
+    }
+    String favoriteGenre = (widget.childData['favorite_genre'] ?? 'Adventure, Fantasy').toString();
+    String preferredLength = (widget.childData['preferred_story_length'] ?? 'Short (3–5 min)').toString();
+    String favoriteTheme = (widget.childData['favorite_theme'] ?? 'Sunny Yellow').toString();
+    String readingLevel = (widget.childData['reading_level'] ?? 'Beginner').toString();
+    String rawInterests = (widget.childData['interests'] ?? '').toString();
+    final childId = (widget.childData['id'] ?? '').toString();
+
+    if (childId.isNotEmpty) {
+      try {
+        final prefs = await Supabase.instance.client
+            .from('preferences')
+            .select('favorite_genre, favorite_theme, interests, reading_level, preferred_story_length')
+            .eq('child_id', childId)
+            .maybeSingle();
+        if (prefs != null) {
+          favoriteGenre = (prefs['favorite_genre'] ?? favoriteGenre).toString();
+          favoriteTheme = (prefs['favorite_theme'] ?? favoriteTheme).toString();
+          readingLevel = (prefs['reading_level'] ?? readingLevel).toString();
+          preferredLength = (prefs['preferred_story_length'] ?? preferredLength).toString();
+          rawInterests = (prefs['interests'] ?? rawInterests).toString();
+          widget.childData['preferred_story_length'] = preferredLength;
+        }
+      } catch (_) {}
+    }
+
+    final stripped = ActiveChildStorage.stripAvatarPrefix(rawInterests);
+    final interests = (stripped.isNotEmpty ? stripped : rawInterests)
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+
+    final rawAge = widget.childData['age'];
+    final age = rawAge is int ? rawAge : (int.tryParse('$rawAge') ?? 6);
+    final ideas = await StoryRecommendationsService.getRecommendationsForChild(
+      childId: childId,
+      interests: interests,
+      favoriteGenre: favoriteGenre,
+      favoriteTheme: favoriteTheme,
+      readingLevel: readingLevel,
+      age: age,
+      gender: (widget.childData['gender'] ?? 'Child').toString(),
+      count: 4,
+      forceRefresh: forceRefresh,
+    );
+    if (!mounted) return;
+    setState(() {
+      _promptIdeas = ideas;
+      _isLoadingIdeas = false;
+    });
+  }
+
 
   Future<void> _generateStory() async {
     if (_promptController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Please enter a story idea!', style: GoogleFonts.baloo2(fontSize: 18, fontWeight: FontWeight.bold)),
-          backgroundColor: Colors.orange,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          behavior: SnackBarBehavior.floating,
-        ),
+      CustomToast.showWarning(
+        context,
+        'Please enter a story idea!',
+        title: 'Missing Story Idea',
       );
       return;
     }
@@ -49,54 +119,60 @@ class _StoryPromptScreenState extends State<StoryPromptScreen> {
       final user = Supabase.instance.client.auth.currentUser;
       if (user == null) throw Exception("User not logged in");
 
-      final requestBody = {
-        "prompt": _promptController.text.trim(),
-        "child_age": widget.childData['age'] ?? 5,
-        "gender": widget.childData['gender'] ?? 'boy',
-        "favorite_theme": widget.childData['favorite_theme'] ?? 'magic',
-        "reading_level": widget.childData['reading_level'] ?? 'Beginner',
-        "child_id": widget.childData['id'].toString(),
-        "parent_id": user.id,
-      };
-
-      // Call the FastAPI backend
-      final response = await http.post(
-        Uri.parse(ApiConfig.storyGenerateUrl),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode(requestBody),
+      final data = await AgenticStoryGeneratorService().generateStory(
+        prompt: _promptController.text.trim(),
+        childAge: widget.childData['age'] ?? 5,
+        gender: widget.childData['gender'] ?? 'boy',
+        preferredStoryLength: (widget.childData['preferred_story_length'] ?? 'Short (3–5 min)').toString(),
+        childId: widget.childData['id'].toString(),
+        parentId: user.id,
       );
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        
-        if (mounted) {
-          setState(() { _isGenerating = false; });
-          Navigator.push(
-            context,
-            BouncyPageRoute(
-              page: StoryViewScreen(
-                title: data['title'] ?? 'A New Adventure',
-                introductionPages: List<String>.from(data['introduction_pages'] ?? []),
-                choices: List<Map<String, dynamic>>.from(data['choices'] ?? []),
-                childName: widget.childData['name'],
-              ),
+      if (mounted) {
+        setState(() { _isGenerating = false; });
+        Navigator.push(
+          context,
+          BouncyPageRoute(
+            page: StoryModeScreen(
+              storyId: data['story_id']?.toString(),
+              title: data['title'] ?? 'A New Adventure',
+              introductionPages: List<dynamic>.from(data['introduction_pages'] ?? []),
+              choices: List<Map<String, dynamic>>.from(data['choices'] ?? []),
+              choiceStages: StoryCoverService.parseChoiceStages(data['choice_stages']),
+              characters: List<dynamic>.from(data['characters'] ?? data['audit_summary']?['characters_checked'] ?? []),
+              castReferencePrompt: data['cast_reference_prompt']?.toString(),
+              savedVoiceCast: StoryCoverService.parseVoiceCast(data['voice_cast']),
+              childName: widget.childData['name'],
             ),
+          ),
+        );
+      }
+    } on StoryPromptBlockedException catch (blocked) {
+      if (mounted) {
+        setState(() { _isGenerating = false; });
+        if (blocked.autoSuspended) {
+          CustomToast.showError(
+            context,
+            'Suspended for ${blocked.suspensionDays} days (${blocked.strikeCount}/${blocked.maxStrikes} bad prompts).',
+            title: 'Account Auto-Suspended',
+          );
+        } else {
+          CustomToast.showWarning(
+            context,
+            'Bad prompt ${blocked.strikeCount}/${blocked.maxStrikes} — keep prompts kid-safe.',
+            title: 'Kid-Safe Check',
           );
         }
-      } else {
-        throw Exception("Failed to generate story: ${response.statusCode}");
+        await showPromptSafetyWarningDialog(
+          context: context,
+          blocked: blocked,
+          onTryAnotherIdea: () => _promptController.clear(),
+        );
       }
     } catch (e) {
       if (mounted) {
         setState(() { _isGenerating = false; });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error generating story: $e', style: GoogleFonts.baloo2(fontSize: 16)),
-            backgroundColor: Colors.redAccent,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        CustomToast.showError(context, 'Error generating story: $e');
       }
     }
   }
@@ -112,9 +188,9 @@ class _StoryPromptScreenState extends State<StoryPromptScreen> {
     final size = MediaQuery.of(context).size;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
+      backgroundColor: const Color(0xFF78350F),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0F172A),
+        backgroundColor: const Color(0xFF78350F),
         elevation: 0,
         leading: Padding(
           padding: const EdgeInsets.only(left: 16.0, top: 8.0, bottom: 8.0),
@@ -122,9 +198,9 @@ class _StoryPromptScreenState extends State<StoryPromptScreen> {
             onTap: () => Navigator.pop(context),
             child: Container(
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.08),
+                color: Colors.white.withValues(alpha: 0.08),
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.white.withOpacity(0.12), width: 1.5),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.12), width: 1.5),
               ),
               child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 14),
             ),
@@ -138,14 +214,14 @@ class _StoryPromptScreenState extends State<StoryPromptScreen> {
       ),
       body: Stack(
         children: [
-          // 1. Soft Bedtime Night Sky Gradient Background
+          // 1. Soft Sunny Yellow Gradient Background
           Container(
             decoration: const BoxDecoration(
               gradient: LinearGradient(
                 colors: [
-                  Color(0xFF0F172A), // Deep night sky
-                  Color(0xFF1E1B4B), // Twilight purple
-                  Color(0xFF312E81), // Deep space indigo
+                  Color(0xFF78350F), // Deep Golden Amber
+                  Color(0xFFD97706), // Warm Sunny Gold
+                  Color(0xFFFBBF24), // Vibrant Sunny Yellow
                 ],
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
@@ -181,12 +257,12 @@ class _StoryPromptScreenState extends State<StoryPromptScreen> {
                         margin: const EdgeInsets.only(top: 16),
                         padding: const EdgeInsets.all(24),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.06),
+                          color: Colors.white.withValues(alpha: 0.06),
                           borderRadius: const BorderRadius.only(
                             topLeft: Radius.circular(40),
                             topRight: Radius.circular(40),
                           ),
-                          border: Border.all(color: Colors.white.withOpacity(0.12), width: 1.5),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.12), width: 1.5),
                         ),
                         child: SingleChildScrollView(
                           physics: const BouncingScrollPhysics(),
@@ -200,42 +276,17 @@ class _StoryPromptScreenState extends State<StoryPromptScreen> {
                                .moveY(begin: -5, end: 5, duration: 2.seconds)
                                .rotate(begin: -0.05, end: 0.05, duration: 3.seconds),
                               
-                              const SizedBox(height: 16),
-                              
-                              Text(
-                                'What should we write about today?',
-                                textAlign: TextAlign.center,
-                                style: GoogleFonts.baloo2(
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                  height: 1.2,
-                                ),
-                              ).animate().fade().slideY(begin: 0.2),
-
-                              const SizedBox(height: 8),
-
-                              Text(
-                                'I will make sure it is perfect for a ${widget.childData['age']} year old ${widget.childData['gender']} who loves ${widget.childData['favorite_theme'] ?? "magic"}!',
-                                textAlign: TextAlign.center,
-                                style: GoogleFonts.nunito(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white.withOpacity(0.7),
-                                ),
-                              ).animate().fade(delay: 200.ms),
-
-                              const SizedBox(height: 28),
+                              const SizedBox(height: 12),
 
                               // Text Field Card Container
                               Container(
                                 decoration: BoxDecoration(
-                                  color: Colors.white.withOpacity(0.05),
+                                  color: Colors.white.withValues(alpha: 0.05),
                                   borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(color: const Color(0xFF8B5CF6).withOpacity(0.3), width: 2),
+                                  border: Border.all(color: const Color(0xFF8B5CF6).withValues(alpha: 0.3), width: 2),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: const Color(0xFF7C3AED).withOpacity(0.1),
+                                      color: const Color(0xFF7C3AED).withValues(alpha: 0.1),
                                       blurRadius: 15,
                                       offset: const Offset(0, 5),
                                     ),
@@ -252,7 +303,7 @@ class _StoryPromptScreenState extends State<StoryPromptScreen> {
                                   ),
                                   decoration: InputDecoration(
                                     hintText: 'Enter a fun story idea here...',
-                                    hintStyle: GoogleFonts.nunito(color: Colors.white.withOpacity(0.35)),
+                                    hintStyle: GoogleFonts.nunito(color: Colors.white.withValues(alpha: 0.35)),
                                     border: InputBorder.none,
                                     contentPadding: const EdgeInsets.all(20),
                                     counterStyle: GoogleFonts.nunito(fontWeight: FontWeight.bold, color: Colors.white60),
@@ -273,32 +324,148 @@ class _StoryPromptScreenState extends State<StoryPromptScreen> {
                               ).animate().fade(delay: 600.ms),
                               
                               const SizedBox(height: 12),
-                              
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 10,
-                                children: _promptIdeas.map((idea) {
-                                  return ActionChip(
-                                    label: Text(
-                                      idea, 
+
+                              if (_isLoadingIdeas && _promptIdeas.isEmpty)
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Flexible(
+                                        child: Text(
+                                          'Generating fresh ideas from your interests...',
+                                          style: GoogleFonts.nunito(
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              else if (_promptIdeas.isEmpty)
+                                BouncyButton(
+                                  onTap: () => _loadRecommendedIdeas(forceRefresh: true),
+                                  child: Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(24),
+                                    ),
+                                    child: Text(
+                                      'Could not load AI story ideas. Tap to retry.',
+                                      textAlign: TextAlign.center,
                                       style: GoogleFonts.nunito(
-                                        fontWeight: FontWeight.bold,
+                                        fontWeight: FontWeight.w700,
                                         color: Colors.white,
-                                        fontSize: 13,
                                       ),
                                     ),
-                                    backgroundColor: Colors.white.withOpacity(0.05),
-                                    side: BorderSide(color: Colors.white.withOpacity(0.12)),
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                                    onPressed: () {
-                                      setState(() {
-                                        _promptController.text = idea;
-                                      });
-                                    },
+                                  ),
+                                )
+                              else
+                              Column(
+                                children: List.generate(_promptIdeas.length, (index) {
+                                  final idea = _promptIdeas[index];
+
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 18.0),
+                                    child: BouncyButton(
+                                      onTap: () {
+                                        setState(() {
+                                          _promptController.text = idea;
+                                        });
+                                      },
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(24),
+                                        child: BackdropFilter(
+                                          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                                          child: Stack(
+                                            children: [
+                                              Container(
+                                                width: double.infinity,
+                                                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 18),
+                                                decoration: BoxDecoration(
+                                                  gradient: const LinearGradient(
+                                                    begin: Alignment.topLeft,
+                                                    end: Alignment.bottomRight,
+                                                    colors: [
+                                                      Color(0xFFFAF5FF),
+                                                      Color(0xFFF3E8FF),
+                                                    ],
+                                                  ),
+                                                  borderRadius: BorderRadius.circular(24),
+                                                  border: Border.all(
+                                                    color: const Color(0xFFD8B4FE),
+                                                    width: 1.8,
+                                                  ),
+                                                  boxShadow: [
+                                                    BoxShadow(
+                                                      color: const Color(0xFFA855F7).withValues(alpha: 0.2),
+                                                      blurRadius: 16,
+                                                      offset: const Offset(0, 6),
+                                                    ),
+                                                  ],
+                                                ),
+                                                child: Text(
+                                                  idea,
+                                                  style: GoogleFonts.baloo2(
+                                                    fontSize: 16,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: const Color(0xFF3B0764),
+                                                    height: 1.25,
+                                                  ),
+                                                ),
+                                              ),
+                                              // Top Right Corner Flower8 Icon
+                                              Positioned(
+                                                top: 8,
+                                                right: 10,
+                                                child: Image.asset(
+                                                  'assets/images/icons8-flower-50.png',
+                                                  width: 22,
+                                                  height: 22,
+                                                  errorBuilder: (context, error, stackTrace) => const Icon(
+                                                    Icons.local_florist_rounded,
+                                                    size: 22,
+                                                    color: Color(0xFFFF9800),
+                                                  ),
+                                                ),
+                                              ),
+                                              // Bottom Left Corner Flower8 Icon
+                                              Positioned(
+                                                bottom: 8,
+                                                left: 10,
+                                                child: Image.asset(
+                                                  'assets/images/icons8-flower-50.png',
+                                                  width: 22,
+                                                  height: 22,
+                                                  errorBuilder: (context, error, stackTrace) => const Icon(
+                                                    Icons.local_florist_rounded,
+                                                    size: 22,
+                                                    color: Color(0xFFFF9800),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   );
-                                }).toList(),
-                              ).animate().fade(delay: 700.ms).slideY(begin: 0.1),
+                                }),
+                              ),
 
                               const SizedBox(height: 36),
 
@@ -308,44 +475,21 @@ class _StoryPromptScreenState extends State<StoryPromptScreen> {
                                 child: Container(
                                   height: 58,
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFF7C3AED),
+                                    color: const Color(0xFF8B5CF6),
                                     borderRadius: BorderRadius.circular(24),
                                     boxShadow: [
                                       BoxShadow(
-                                        color: const Color(0xFF7C3AED).withOpacity(0.3),
-                                        blurRadius: 12,
+                                        color: const Color(0xFF8B5CF6).withValues(alpha: 0.45),
+                                        blurRadius: 16,
                                         offset: const Offset(0, 6),
                                       )
                                     ],
                                   ),
                                   alignment: Alignment.center,
-                                  child: _isGenerating
-                                      ? Row(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            const SizedBox(
-                                              width: 24,
-                                              height: 24,
-                                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
-                                            ),
-                                            const SizedBox(width: 16),
-                                            Text(
-                                              'Writing Magic...',
-                                              style: GoogleFonts.baloo2(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white),
-                                            ),
-                                          ],
-                                        )
-                                      : Row(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            const Icon(Icons.auto_awesome, color: Colors.white, size: 24),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              'Create Story!',
-                                              style: GoogleFonts.baloo2(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white),
-                                            ),
-                                          ],
-                                        ),
+                                  child: Text(
+                                    _isGenerating ? 'Writing Magic...' : 'Create Story',
+                                    style: GoogleFonts.baloo2(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white),
+                                  ),
                                 ),
                               ).animate().fade(delay: 800.ms),
                                   
@@ -360,6 +504,26 @@ class _StoryPromptScreenState extends State<StoryPromptScreen> {
               ],
             ),
           ),
+
+          if (_isGenerating)
+            Positioned.fill(
+              child: AbsorbPointer(
+                absorbing: true,
+                child: Container(
+                  color: Colors.black.withValues(alpha: 0.35),
+                  alignment: Alignment.center,
+                  child: SizedBox(
+                    width: 240,
+                    height: 240,
+                    child: Lottie.asset(
+                      'assets/animations/cat_mark_loading.json',
+                      fit: BoxFit.contain,
+                      repeat: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

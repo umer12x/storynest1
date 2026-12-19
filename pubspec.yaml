@@ -15,14 +15,26 @@ dependencies:
   flutter_animate: ^4.5.0
   lottie: ^3.1.2
   http: ^1.6.0
+  audioplayers: ^6.0.0
+  path_provider: ^2.1.2
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^3.0.0
+  flutter_launcher_icons: ^0.13.1
+
+flutter_launcher_icons:
+  android: "ic_launcher"
+  ios: false
+  image_path: "assets/images/storynestlogo.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#2B126E"
+  adaptive_icon_foreground: "assets/images/storynestlogo_foreground.png"
 
 flutter:
   uses-material-design: true
   assets:
     - assets/animations/
     - assets/images/
+    - assets/sounds/
