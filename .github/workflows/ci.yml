@@ -1,0 +1,97 @@
+name: StoryNest CI/CD Pipeline
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+jobs:
+  flutter-qa-and-web-build:
+    name: Flutter QA Tests & Web Bundles
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter 3.47.4
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Main App - Install Dependencies & Run QA Tests
+        run: |
+          flutter pub get
+          flutter test test/storynest_qa_test.dart test/storynest_ui_screens_qa_test.dart
+
+      - name: Admin App - Install Dependencies & Run QA Tests
+        working-directory: storynest_admin
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: Build Main & Admin Flutter Web Release Bundles
+        run: |
+          flutter build web --release --pwa-strategy=none \
+            --dart-define=OPENAI_API_KEY="${{ secrets.OPENAI_API_KEY }}" \
+            --dart-define=AZURE_TTS_KEY="${{ secrets.AZURE_TTS_KEY }}"
+          cd storynest_admin
+          flutter build web --release --pwa-strategy=none --base-href=/admin/ \
+            --dart-define=OPENAI_API_KEY="${{ secrets.OPENAI_API_KEY }}" \
+            --dart-define=AZURE_TTS_KEY="${{ secrets.AZURE_TTS_KEY }}"
+
+      - name: Upload Web Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: storynest-web-bundles
+          path: |
+            build/web
+            storynest_admin/build/web
+          retention-days: 3
+
+  python-backend-check:
+    name: FastAPI & LangGraph Python Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Compile-Check Python Backend & Microservices
+        run: |
+          python -m py_compile openai_api.py \
+            services/safety_service/app.py \
+            services/vocab_service/app.py \
+            services/emotion_service/app.py
+
+  docker-and-compose-verify:
+    name: Docker & Docker Compose Validation
+    runs-on: ubuntu-latest
+    needs: [flutter-qa-and-web-build, python-backend-check]
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download Built Web Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: storynest-web-bundles
+
+      - name: Create Dummy .env for Compose Config Validation
+        run: echo "OPENAI_API_KEY=ci-placeholder" > .env
+
+      - name: Validate docker-compose.yml Schema
+        run: docker compose -f docker-compose.yml config -q
+
+      - name: Build StoryNest Web Nginx Container
+        run: docker build -f Dockerfile.web -t storynest-web:ci .
+
+      - name: Build StoryNest Backend Runtime Container (Syntax & Layer Check)
+        run: docker build -f Dockerfile -t storynest-model-runtime:ci .

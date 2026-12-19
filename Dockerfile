@@ -17,15 +17,15 @@ ENV EMOTION_HF_MODEL="bhadresh-savani/distilbert-base-uncased-emotion"
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu \
-    fastapi>=0.110.0 \
-    uvicorn[standard]>=0.29.0 \
-    pydantic>=2.6.0 \
-    openai>=1.30.0 \
-    supabase>=2.4.0 \
-    python-dotenv>=1.0.1 \
-    langgraph>=0.1.0 \
-    httpx>=0.27.0 \
-    wordfreq>=3.1.1 \
+    "fastapi>=0.110.0" \
+    "uvicorn[standard]>=0.29.0" \
+    "pydantic>=2.6.0" \
+    "openai>=1.30.0" \
+    "supabase>=2.4.0" \
+    "python-dotenv>=1.0.1" \
+    "langgraph>=0.1.0" \
+    "httpx>=0.27.0" \
+    "wordfreq>=3.1.1" \
     torch \
     "transformers>=4.37.0,<5.0.0"
 
