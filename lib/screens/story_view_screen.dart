@@ -11,6 +11,7 @@ import '../services/story_cover_service.dart';
 import '../services/story_progressive_loader.dart';
 import '../services/bg_music_service.dart';
 import '../widgets/bouncy_animations.dart';
+import '../widgets/web_responsive_wrapper.dart';
 import '../utils/story_page_splitter.dart';
 import '../utils/local_story_cache.dart';
 
@@ -1512,7 +1513,9 @@ class _StoryViewScreenState extends State<StoryViewScreen> {
 
               // 3. Three choices appearing on all the screen with their cover images
               Expanded(
-                child: Row(
+                child: WebCenteredContainer(
+                  maxWidth: 1080,
+                  child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: List.generate(_activeChoices.length, (index) {
                     final choice = _activeChoices[index];
@@ -1625,6 +1628,7 @@ class _StoryViewScreenState extends State<StoryViewScreen> {
                       ),
                     );
                   }),
+                ),
                 ),
               ),
 
@@ -2448,7 +2452,9 @@ class _StoryViewScreenState extends State<StoryViewScreen> {
               right: 12,
               bottom: 16,
               child: SafeArea(
-                child: Column(
+                child: WebCenteredContainer(
+                  maxWidth: 880,
+                  child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (_choiceHistory.indexWhere((cp) => cp.crossroadsPageIndex == _currentPage) >= 0)
@@ -2601,6 +2607,7 @@ class _StoryViewScreenState extends State<StoryViewScreen> {
                   ],
                 ),
                   ],
+                ),
                 ),
               ),
             )

@@ -10,6 +10,7 @@ import '../services/story_cover_service.dart';
 import '../services/story_progressive_loader.dart';
 import 'book_transition_screen.dart';
 import 'story_view_screen.dart';
+import '../widgets/web_responsive_wrapper.dart';
 
 /// Story Mode Selection Screen
 /// Cleanly displays only: Story Title, Story Cover Image, and Read / Listen options with icons
@@ -348,45 +349,48 @@ class _StoryModeScreenState extends State<StoryModeScreen> {
                               24,
                               24,
                             ),
-                            child: isLandscape
-                                ? Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment: CrossAxisAlignment.center,
-                                    children: [
-                                      Expanded(
-                                        flex: 5,
-                                        child: ConstrainedBox(
+                            child: WebCenteredContainer(
+                              maxWidth: 960,
+                              child: isLandscape
+                                  ? Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      crossAxisAlignment: CrossAxisAlignment.center,
+                                      children: [
+                                        Expanded(
+                                          flex: 5,
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(maxWidth: 420),
+                                            child: buildCoverCard(),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 28),
+                                        Expanded(
+                                          flex: 5,
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              buildTitle(),
+                                              const SizedBox(height: 24),
+                                              buildModeButtons(),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        buildTitle(),
+                                        const SizedBox(height: 24),
+                                        ConstrainedBox(
                                           constraints: const BoxConstraints(maxWidth: 420),
                                           child: buildCoverCard(),
                                         ),
-                                      ),
-                                      const SizedBox(width: 28),
-                                      Expanded(
-                                        flex: 5,
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            buildTitle(),
-                                            const SizedBox(height: 24),
-                                            buildModeButtons(),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  )
-                                : Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      buildTitle(),
-                                      const SizedBox(height: 24),
-                                      ConstrainedBox(
-                                        constraints: const BoxConstraints(maxWidth: 420),
-                                        child: buildCoverCard(),
-                                      ),
-                                      const SizedBox(height: 36),
-                                      buildModeButtons(),
-                                    ],
-                                  ),
+                                        const SizedBox(height: 36),
+                                        buildModeButtons(),
+                                      ],
+                                    ),
+                            ),
                           ),
                         ),
                       ),

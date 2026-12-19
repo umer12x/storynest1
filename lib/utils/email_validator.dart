@@ -3,9 +3,14 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 class AuthEmailValidator {
   static const String authCallbackUrl = 'io.supabase.storynest://login-callback';
 
-  /// Deep-link callback on mobile; omits mobile URI scheme on Flutter Web so
-  /// Supabase redirects back to the live browser origin.
-  static String? get redirectCallbackUrl => kIsWeb ? null : authCallbackUrl;
+  /// Browser origin callback URL on Web; deep-link scheme on mobile/Android.
+  static String get webCallbackUrl {
+    final origin = Uri.base.origin;
+    if (origin.isEmpty || origin == 'null') return authCallbackUrl;
+    return Uri.base.path.startsWith('/admin') ? '$origin/admin/' : '$origin/';
+  }
+
+  static String? get redirectCallbackUrl => kIsWeb ? webCallbackUrl : authCallbackUrl;
 
   static final RegExp _emailRegex = RegExp(
     r'^[a-zA-Z0-9](?:[a-zA-Z0-9._%+-]{0,62}[a-zA-Z0-9])?@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$',

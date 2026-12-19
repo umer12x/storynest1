@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -20,6 +21,7 @@ import '../widgets/icons8_animated_icon.dart';
 import 'package:lottie/lottie.dart';
 import '../widgets/custom_toast.dart';
 import '../widgets/prompt_safety_warning_dialog.dart';
+import '../widgets/web_responsive_wrapper.dart';
 import '../theme/child_theme.dart';
 import '../utils/api_config.dart';
 import '../utils/recent_stories_storage.dart';
@@ -2532,14 +2534,14 @@ class _DashboardScreenState extends State<DashboardScreen>
   Widget _buildBody() {
     switch (_currentIndex) {
       case 1:
-        return _buildCreateTab();
+        return WebCenteredContainer(maxWidth: 780, child: _buildCreateTab());
       case 2:
-        return _buildLibraryTab();
+        return WebCenteredContainer(maxWidth: 1180, child: _buildLibraryTab());
       case 3:
-        return _buildSettingsTab();
+        return WebCenteredContainer(maxWidth: 860, child: _buildSettingsTab());
       case 0:
       default:
-        return _buildHomeTab();
+        return WebCenteredContainer(maxWidth: 1180, child: _buildHomeTab());
     }
   }
 
@@ -2783,9 +2785,10 @@ class _DashboardScreenState extends State<DashboardScreen>
       ...matchingPredefinedCards,
     ];
 
-    final int gridColumns = MediaQuery.of(context).size.width >= 820
-        ? 4
-        : (MediaQuery.of(context).size.width >= 550 ? 3 : 2);
+    final double screenWidth = MediaQuery.of(context).size.width;
+    final int gridColumns = (kIsWeb && screenWidth >= 1100)
+        ? 5
+        : (screenWidth >= 820 ? 4 : (screenWidth >= 550 ? 3 : 2));
 
     final int recentCount = recentStoryCards.length > RecentStoriesStorage.maxRecentStories
         ? RecentStoriesStorage.maxRecentStories
@@ -4447,11 +4450,13 @@ class _DashboardScreenState extends State<DashboardScreen>
                           top: 8,
                         ),
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: MediaQuery.of(context).size.width >= 820
-                              ? 4
-                              : (MediaQuery.of(context).size.width >= 550
-                                  ? 3
-                                  : 2),
+                          crossAxisCount: (kIsWeb && MediaQuery.of(context).size.width >= 1100)
+                              ? 5
+                              : (MediaQuery.of(context).size.width >= 820
+                                  ? 4
+                                  : (MediaQuery.of(context).size.width >= 550
+                                      ? 3
+                                      : 2)),
                           childAspectRatio: 0.76,
                           crossAxisSpacing: 16,
                           mainAxisSpacing: 20,
@@ -6947,6 +6952,15 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
           );
 
+    if (isDesktopWebLayout(context)) {
+      return _buildDesktopWebTopBar(
+        musicToggleBtn: musicToggleBtn,
+        isHome: isHome,
+        isCreate: isCreate,
+        isStories: isStories,
+      );
+    }
+
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: 20.0,
@@ -7084,6 +7098,155 @@ class _DashboardScreenState extends State<DashboardScreen>
                   ),
                 musicToggleBtn,
               ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopWebTopBar({
+    required Widget musicToggleBtn,
+    required bool isHome,
+    required bool isCreate,
+    required bool isStories,
+  }) {
+    final childTheme = ChildAppTheme.getTheme(appThemeNotifier.value);
+    const navTabs = <({int index, IconData icon, String label})>[
+      (index: 0, icon: Icons.home_rounded, label: 'Home'),
+      (index: 1, icon: Icons.edit_rounded, label: 'Create'),
+      (index: 2, icon: Icons.auto_stories_rounded, label: 'Stories'),
+      (index: 3, icon: Icons.settings_rounded, label: 'Settings'),
+    ];
+    final String sectionTitle = isHome
+        ? 'Welcome!'
+        : isCreate
+            ? 'Create Story'
+            : isStories
+                ? 'My Stories'
+                : 'Child\'s Settings';
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1180),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    GestureDetector(
+                      onTap: _showAvatarPickerBottomSheet,
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        child: StoryAvatars.buildCircle(
+                          index: _profileAvatarIndex,
+                          size: 40,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        sectionTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.baloo2(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          height: 1.1,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.28),
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    width: 1.2,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: navTabs.map((tab) {
+                    final selected = _currentIndex == tab.index;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          onTap: () => setState(() => _currentIndex = tab.index),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? childTheme.primaryColor.withValues(alpha: 0.35)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                color: selected
+                                    ? childTheme.accentColor.withValues(alpha: 0.85)
+                                    : Colors.transparent,
+                                width: 1.2,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  tab.icon,
+                                  size: 18,
+                                  color: selected
+                                      ? childTheme.accentColor
+                                      : Colors.white70,
+                                ),
+                                const SizedBox(width: 7),
+                                Text(
+                                  tab.label,
+                                  style: GoogleFonts.nunito(
+                                    fontSize: 13.5,
+                                    fontWeight: selected
+                                        ? FontWeight.w800
+                                        : FontWeight.w700,
+                                    color: selected
+                                        ? childTheme.accentColor
+                                        : Colors.white.withValues(alpha: 0.82),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: musicToggleBtn,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -7267,7 +7430,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                   ),
               ],
             ),
-            bottomNavigationBar: Container(
+            bottomNavigationBar: isDesktopWebLayout(context)
+                ? null
+                : Container(
               decoration: BoxDecoration(
                 color: childTheme.bgGradientColors.first.withOpacity(0.95),
                 border: Border(

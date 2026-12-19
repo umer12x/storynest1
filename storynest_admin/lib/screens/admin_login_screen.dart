@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -148,7 +149,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
               try {
                 await Supabase.instance.client.auth.resetPasswordForEmail(
                   kAllowedAdminEmail,
-                  redirectTo: 'io.supabase.storynest://login-callback',
+                  redirectTo: kIsWeb
+                      ? '${Uri.base.origin}/admin/'
+                      : 'io.supabase.storynest://login-callback',
                 );
                 if (mounted) {
                   CustomToast.showSuccess(

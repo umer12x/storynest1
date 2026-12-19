@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -1554,9 +1555,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 child: child,
                               ),
                             ),
-                            child: KeyedSubtree(
-                              key: ValueKey(_selectedTab),
-                              child: _buildActiveTabContent(),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: (kIsWeb && size.width > 1440) ? 1440 : double.infinity,
+                                ),
+                                child: KeyedSubtree(
+                                  key: ValueKey(_selectedTab),
+                                  child: _buildActiveTabContent(),
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -1601,7 +1609,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             color: Colors.white.withValues(alpha: 0.92),
             border: const Border(bottom: BorderSide(color: Color(0xFFDDD6FE))),
           ),
-          child: Row(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: (kIsWeb && screenWidth > 1440) ? 1440 : double.infinity,
+              ),
+              child: Row(
             children: [
               // Clean borderless Drawer Toggle + Section Title
               Expanded(
@@ -1752,6 +1765,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ],
               ),
             ],
+          ),
+            ),
           ),
         ),
       ),
