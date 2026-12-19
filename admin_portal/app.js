@@ -8,7 +8,7 @@ const CONFIG = {
   azureTtsKey: (window.__STORYNEST_CONFIG__ && window.__STORYNEST_CONFIG__.azureTtsKey) || '',
   azureTtsRegion: 'southeastasia',
   modalFluxUrl: 'https://sarimsatti662--storynest-flux-schnell-fluxmodel-web.us-east.modal.run',
-  backendUrl: 'http://127.0.0.1:8090',
+  backendUrl: (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') ? 'http://127.0.0.1:8090' : window.location.origin,
 };
 
 // Initialize Supabase Client
