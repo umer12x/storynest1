@@ -1,0 +1,51 @@
+---
+- name: Provision and Verify StoryNest DevOps Host (Ubuntu)
+  hosts: storynest_vm
+  become: true
+  vars:
+    storynest_dir: "{{ ansible_env.HOME }}/storynest1"
+    sysctl_vm_max_map_count: "262144"
+
+  tasks:
+    - name: Ensure baseline DevOps utilities are present
+      ansible.builtin.apt:
+        name:
+          - curl
+          - git
+          - ca-certificates
+          - gnupg
+        state: present
+        update_cache: false
+
+    - name: Configure vm.max_map_count for SonarQube Elasticsearch
+      ansible.posix.sysctl:
+        name: vm.max_map_count
+        value: "{{ sysctl_vm_max_map_count }}"
+        state: present
+        sysctl_set: true
+        reload: true
+      ignore_errors: true
+
+    - name: Ensure StoryNest workspace directory exists
+      ansible.builtin.file:
+        path: "{{ storynest_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Verify Docker service is active and enabled
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Check StoryNest Web container health on localhost
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8088/
+        return_content: false
+        status_code: 200
+      ignore_errors: true
+      register: web_health
+
+    - name: Report Ansible health status
+      ansible.builtin.debug:
+        msg: "StoryNest Web health status={{ web_health.status | default('pending') }}"

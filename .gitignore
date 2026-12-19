@@ -61,3 +61,10 @@ apks/
 *.pptx
 Sarim_Iqbal_CV.png
 sp23-bse-001.png
+
+# Terraform local provider cache & state
+**/.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+
