@@ -77,6 +77,21 @@ class _LoginScreenState extends State<LoginScreen> {
           _routeAfterLogin(user);
         }
       });
+
+      final existingSession = Supabase.instance.client.auth.currentSession;
+      if (existingSession != null) {
+        final user = existingSession.user;
+        final isUnverifiedSignup =
+            user.userMetadata?['storynest_verified'] == false ||
+            user.emailConfirmedAt == null;
+        if (!isUnverifiedSignup) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && !_isResettingPassword) {
+              _routeAfterLogin(user);
+            }
+          });
+        }
+      }
     } catch (_) {}
   }
 

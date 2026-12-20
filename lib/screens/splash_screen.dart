@@ -53,9 +53,18 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   }
 
   Future<void> _startSplashScreenSequence() async {
-    // 1. Resolve target route concurrently. Never send an already-authenticated user back to LoginScreen on timeout.
+    // 1. Resolve target route concurrently. If an OAuth PKCE callback (?code=...) is still
+    // exchanging in the background on launch, wait briefly during the splash window before checking.
     final sessionCheckFuture = () async {
       final auth = Supabase.instance.client.auth;
+      if (auth.currentSession == null &&
+          Uri.base.queryParameters.containsKey('code')) {
+        try {
+          await auth.onAuthStateChange
+              .firstWhere((data) => data.session != null)
+              .timeout(const Duration(milliseconds: 2800));
+        } catch (_) {}
+      }
       final session = auth.currentSession;
       final user = session?.user ?? auth.currentUser;
 
