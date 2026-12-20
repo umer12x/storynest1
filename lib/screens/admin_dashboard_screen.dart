@@ -179,10 +179,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       _allChildren = List<Map<String, dynamic>>.from(childrenResponse);
       _totalChildren = _allChildren.length;
 
-      // 3. Fetch stories
+      // 3. Fetch stories (omit heavy page_tts_audio blob not used by admin views)
       final storiesResponse = await client
           .from('stories')
-          .select()
+          .select(
+            'id, child_id, parent_id, title, content, prompt, created_at, cover_image, page_images, voice_cast, moderation_status, moderated_at, moderated_by, generation_source',
+          )
           .order('created_at', ascending: false);
       _recentStories = List<Map<String, dynamic>>.from(storiesResponse);
       _totalStories = _recentStories.length;

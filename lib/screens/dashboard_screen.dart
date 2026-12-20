@@ -1454,17 +1454,20 @@ class _DashboardScreenState extends State<DashboardScreen>
   Future<void> _initializeProfileAndPreferences() async {
     try {
       final localPrefs = await UserPreferencesStorage.loadForChild(_currentChildId);
-      final childProfile = await Supabase.instance.client
-          .from('children')
-          .select()
-          .eq('id', _childData['id'])
-          .single();
-
-      final prefResponse = await Supabase.instance.client
-          .from('preferences')
-          .select()
-          .eq('child_id', _childData['id'])
-          .maybeSingle();
+      final profileQueries = await Future.wait<dynamic>([
+        Supabase.instance.client
+            .from('children')
+            .select()
+            .eq('id', _childData['id'])
+            .single(),
+        Supabase.instance.client
+            .from('preferences')
+            .select()
+            .eq('child_id', _childData['id'])
+            .maybeSingle(),
+      ]);
+      final childProfile = profileQueries[0] as Map<String, dynamic>;
+      final prefResponse = profileQueries[1] as Map<String, dynamic>?;
 
       if (mounted) {
         setState(() {
@@ -1638,16 +1641,33 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
   }
 
+  static const String _storySummaryColumns =
+      'id, child_id, parent_id, title, prompt, created_at, cover_image, generation_source';
+
   Future<void> _fetchPastStories() async {
     setState(() => _isLoadingStories = true);
     try {
       final response = await Supabase.instance.client
           .from('stories')
-          .select()
+          .select(_storySummaryColumns)
           .eq('child_id', _childData['id'])
           .order('created_at', ascending: false);
 
-      final fetched = List<Map<String, dynamic>>.from(response);
+      final existingById = <String, Map<String, dynamic>>{
+        for (final s in _pastStories)
+          if ((s['id'] ?? '').toString().isNotEmpty) (s['id']).toString(): s,
+      };
+      final fetched = List<Map<String, dynamic>>.from(response).map((row) {
+        final sid = (row['id'] ?? '').toString();
+        final prev = existingById[sid];
+        if (prev != null && prev['content'] != null) {
+          return <String, dynamic>{
+            ...prev,
+            ...row,
+          };
+        }
+        return row;
+      }).toList();
       final byId = <String, Map<String, dynamic>>{
         for (final s in fetched)
           if ((s['id'] ?? '').toString().isNotEmpty) (s['id']).toString(): s,
@@ -1673,7 +1693,12 @@ class _DashboardScreenState extends State<DashboardScreen>
       }
       RecentStoriesStorage.save(_currentChildId, syncedPicks);
       LocalStoryCache.saveStories(_currentChildId, fetched);
-      StoryCoverService.hydrateCoversFromLocalCache(fetched).then((hydrated) {
+      StoryCoverService.hydrateCoversFromLocalCache(
+        fetched,
+        onNetworkCached: () {
+          if (mounted) setState(() {});
+        },
+      ).then((hydrated) {
         if (hydrated && mounted) setState(() {});
       });
     } catch (e) {
@@ -1687,8 +1712,10 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   Future<void> _refreshData() async {
     try {
-      await _initializeProfileAndPreferences();
-      _fetchPastStories();
+      await Future.wait([
+        _initializeProfileAndPreferences(),
+        _fetchPastStories(),
+      ]);
     } catch (e) {
       debugPrint('Error refreshing data: $e');
     }
@@ -2354,8 +2381,41 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   // --- Helper to open StoryView from past story JSON payload ---
-  Future<void> _openStory(Map<String, dynamic> story) async {
+  Future<void> _openStory(Map<String, dynamic> rawStory) async {
+    if (_isInStoryReader) return;
+    _isInStoryReader = true;
+    var story = Map<String, dynamic>.from(rawStory);
     final pickedStoryId = (story['id'] ?? '').toString();
+
+    // Dashboard fetches lightweight summary rows first; hydrate full content/media on-demand when opened.
+    if (story['content'] == null && pickedStoryId.isNotEmpty) {
+      try {
+        final fullRow = await Supabase.instance.client
+            .from('stories')
+            .select()
+            .eq('id', pickedStoryId)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 8));
+        if (fullRow != null) {
+          story = Map<String, dynamic>.from(fullRow);
+          final idx = _pastStories.indexWhere((s) => s['id']?.toString() == pickedStoryId);
+          if (idx != -1 && mounted) {
+            setState(() {
+              _pastStories[idx] = story;
+            });
+            LocalStoryCache.saveStories(_currentChildId, _pastStories);
+          }
+        }
+      } catch (e) {
+        debugPrint('Lazy story hydration note: $e');
+      }
+    }
+
+    if (!mounted) {
+      _isInStoryReader = false;
+      return;
+    }
+
     if (pickedStoryId.isNotEmpty) {
       _recordRecentPick(RecentPickedStory.generated(story));
     }
@@ -2405,10 +2465,12 @@ class _DashboardScreenState extends State<DashboardScreen>
       introPages = ['Once upon a time...'];
     }
 
-    _isInStoryReader = true;
     await BgMusicService.stopCompletely();
     await _stopBgHarmonyMusic();
-    if (!mounted) return;
+    if (!mounted) {
+      _isInStoryReader = false;
+      return;
+    }
 
     // 1. Show 1-second Book Transition Screen
     await Navigator.push(
@@ -2477,10 +2539,12 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   // --- Helper to open predefined story ---
   Future<void> _openPredefinedStory(PredefinedStory predefined) async {
-    _isInStoryReader = true;
     await BgMusicService.stopCompletely();
     await _stopBgHarmonyMusic();
-    if (!mounted) return;
+    if (!mounted) {
+      _isInStoryReader = false;
+      return;
+    }
 
     // 1. Show 1-second Book Transition Screen
     await Navigator.push(

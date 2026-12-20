@@ -49,15 +49,29 @@ class StoryCoverService {
     if (pendingRemoteCovers.isNotEmpty) {
       Future(() async {
         bool downloadedAny = false;
-        for (final entry in pendingRemoteCovers) {
-          if (memoryCache.containsKey(entry.key)) continue;
-          final bytes = await FluxImageService().loadCachedOrFetch(
-            entry.value,
-            promptKey: 'cover:${entry.key}',
+        const int batchSize = 4;
+        for (int i = 0; i < pendingRemoteCovers.length; i += batchSize) {
+          final end = (i + batchSize) > pendingRemoteCovers.length
+              ? pendingRemoteCovers.length
+              : i + batchSize;
+          final batch = pendingRemoteCovers.sublist(i, end);
+          final results = await Future.wait(
+            batch.map((entry) async {
+              if (memoryCache.containsKey(entry.key)) return false;
+              final bytes = await FluxImageService().loadCachedOrFetch(
+                entry.value,
+                promptKey: 'cover:${entry.key}',
+              );
+              if (bytes != null && bytes.isNotEmpty) {
+                memoryCache[entry.key] = bytes;
+                return true;
+              }
+              return false;
+            }),
           );
-          if (bytes != null && bytes.isNotEmpty) {
-            memoryCache[entry.key] = bytes;
+          if (results.any((ok) => ok)) {
             downloadedAny = true;
+            onNetworkCached?.call();
           }
         }
         if (downloadedAny) {

@@ -256,7 +256,9 @@ class SupabaseAdminGateway implements AdminDataGateway {
 
     final storiesResponse = await _client
         .from('stories')
-        .select()
+        .select(
+          'id, child_id, parent_id, title, content, prompt, created_at, cover_image, page_images, voice_cast, moderation_status, moderated_at, moderated_by, generation_source',
+        )
         .order('created_at', ascending: false);
     final stories = List<Map<String, dynamic>>.from(storiesResponse);
 
