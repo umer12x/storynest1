@@ -26,9 +26,15 @@ pipeline {
                         echo "Python syntax validated in GitHub Actions; checking files exist"
                         test -f openai_api.py && test -f docker-compose.yml
                     fi
-                    echo "OPENAI_API_KEY=ci-placeholder" > .env.ci
-                    docker compose --env-file .env.ci config -q
-                    rm -f .env.ci
+                    CREATED_ENV=0
+                    if [ ! -f .env ]; then
+                        echo "OPENAI_API_KEY=ci-placeholder" > .env
+                        CREATED_ENV=1
+                    fi
+                    docker compose config -q
+                    if [ "$CREATED_ENV" -eq 1 ]; then
+                        rm -f .env
+                    fi
                 '''
             }
         }
