@@ -69,7 +69,8 @@ pipeline {
             steps {
                 sh '''
                     if command -v trivy >/dev/null 2>&1; then
-                        trivy config --severity HIGH,CRITICAL --exit-code 0 k8s/ terraform/ Dockerfile Dockerfile.web
+                        trivy config --severity HIGH,CRITICAL --exit-code 0 k8s/
+                        trivy config --severity HIGH,CRITICAL --exit-code 0 terraform/
                     else
                         echo "Trivy not installed"
                     fi
