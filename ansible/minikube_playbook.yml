@@ -1,0 +1,84 @@
+---
+- name: Deploy StoryNest to Minikube via Ansible
+  hosts: storynest_vm
+  become: false
+  vars:
+    storynest_dir: "{{ lookup('env', 'HOME') | default('/home/umer', true) }}/storynest1"
+    minikube_cpus: "2"
+    minikube_memory: "2048"
+    nodeport_port: "30080"
+
+  tasks:
+    - name: Verify Docker service is active and enabled
+      become: true
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Ensure StoryNest workspace directory exists
+      ansible.builtin.file:
+        path: "{{ storynest_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Check current Minikube status
+      ansible.builtin.command:
+        cmd: minikube status --format={{ '{{.Host}}' }}
+      register: minikube_status
+      changed_when: false
+      failed_when: false
+
+    - name: Start Minikube with NodePort 30080 exposed
+      ansible.builtin.command:
+        cmd: >-
+          minikube start
+          --driver=docker
+          --cpus={{ minikube_cpus }}
+          --memory={{ minikube_memory }}
+          --ports={{ nodeport_port }}:{{ nodeport_port }}
+      when: minikube_status.rc != 0 or ('Running' not in minikube_status.stdout)
+
+    - name: Load local storynest-web image into Minikube
+      ansible.builtin.command:
+        cmd: minikube image load storynest-web:latest
+      changed_when: true
+
+    - name: Apply StoryNest Kubernetes namespace
+      ansible.builtin.command:
+        cmd: kubectl apply -f "{{ storynest_dir }}/k8s/namespace.yaml"
+      register: k8s_ns
+      changed_when: "'created' in k8s_ns.stdout or 'configured' in k8s_ns.stdout"
+
+    - name: Apply StoryNest Kubernetes manifests
+      ansible.builtin.command:
+        cmd: kubectl apply -f "{{ storynest_dir }}/k8s/"
+      register: k8s_apply
+      changed_when: "'created' in k8s_apply.stdout or 'configured' in k8s_apply.stdout"
+
+    - name: Wait for StoryNest Web deployment rollout
+      ansible.builtin.command:
+        cmd: kubectl -n storynest rollout status deployment/storynest-web --timeout=120s
+      changed_when: false
+
+    - name: Verify StoryNest Web endpoint on Minikube NodePort 30080
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ nodeport_port }}/"
+        return_content: false
+        status_code: 200
+      register: minikube_web_health
+      retries: 5
+      delay: 3
+      until: minikube_web_health.status == 200
+
+    - name: Inspect StoryNest Kubernetes resources in Minikube
+      ansible.builtin.command:
+        cmd: kubectl -n storynest get all -o wide
+      register: k8s_state
+      changed_when: false
+
+    - name: Report Ansible Minikube deployment result
+      ansible.builtin.debug:
+        msg:
+          - "Minikube HTTP 30080 status={{ minikube_web_health.status }}"
+          - "{{ k8s_state.stdout_lines }}"
