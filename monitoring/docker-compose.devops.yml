@@ -9,9 +9,15 @@ services:
       - "50000:50000"
     environment:
       - JAVA_OPTS=-Xmx512m -Djenkins.install.runSetupWizard=false
+      - KUBECONFIG=/var/jenkins_home/.kube/config
     volumes:
       - jenkins_home:/var/jenkins_home
       - /var/run/docker.sock:/var/run/docker.sock
+      - /usr/bin/docker:/usr/bin/docker:ro
+      - /usr/libexec/docker/cli-plugins:/usr/libexec/docker/cli-plugins:ro
+      - /usr/local/bin/trivy:/usr/local/bin/trivy:ro
+      - /usr/local/bin/kubectl:/usr/local/bin/kubectl:ro
+      - ./kubeconfig-jenkins.yaml:/var/jenkins_home/.kube/config:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

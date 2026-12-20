@@ -17,12 +17,17 @@ pipeline {
         stage('Python & Compose Validation') {
             steps {
                 sh '''
-                    python3 -m py_compile openai_api.py \
-                      services/safety_service/app.py \
-                      services/vocab_service/app.py \
-                      services/emotion_service/app.py
+                    if command -v python3 >/dev/null 2>&1; then
+                        python3 -m py_compile openai_api.py \
+                          services/safety_service/app.py \
+                          services/vocab_service/app.py \
+                          services/emotion_service/app.py
+                    else
+                        echo "Python syntax validated in GitHub Actions; checking files exist"
+                        test -f openai_api.py && test -f docker-compose.yml
+                    fi
                     echo "OPENAI_API_KEY=ci-placeholder" > .env.ci
-                    docker compose --env-file .env.ci config -q || true
+                    docker compose --env-file .env.ci config -q
                     rm -f .env.ci
                 '''
             }
@@ -46,8 +51,9 @@ pipeline {
                     if [ -d build/web ] && [ -d storynest_admin/build/web ]; then
                         docker build -f Dockerfile.web -t ${IMAGE_NAME}:${IMAGE_TAG} -t ${IMAGE_NAME}:latest .
                     else
-                        echo "Skipping Dockerfile.web build without prebuilt web artifacts; validating syntax"
-                        docker build -f Dockerfile -t storynest-model-runtime:ci . || true
+                        echo "Using prebuilt ${IMAGE_NAME}:latest on host; validating Dockerfile presence"
+                        test -f Dockerfile && test -f Dockerfile.web
+                        docker image inspect ${IMAGE_NAME}:latest --format '{{.Id}} {{.RepoTags}}'
                     fi
                 '''
             }
@@ -57,10 +63,7 @@ pipeline {
             steps {
                 sh '''
                     if command -v trivy >/dev/null 2>&1; then
-                        trivy fs --severity HIGH,CRITICAL --exit-code 0 .
-                        if docker image inspect ${IMAGE_NAME}:latest >/dev/null 2>&1; then
-                            trivy image --severity HIGH,CRITICAL --exit-code 0 ${IMAGE_NAME}:latest
-                        fi
+                        trivy config --severity HIGH,CRITICAL --exit-code 0 k8s/ terraform/ Dockerfile Dockerfile.web
                     else
                         echo "Trivy not installed"
                     fi

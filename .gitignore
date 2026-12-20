@@ -67,4 +67,5 @@ sp23-bse-001.png
 *.tfstate
 *.tfstate.*
 .terraform.lock.hcl
+monitoring/kubeconfig-jenkins.yaml
 
